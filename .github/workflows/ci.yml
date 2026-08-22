@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: dropforge
+          POSTGRES_PASSWORD: dropforge
+          POSTGRES_DB: dropforge_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U dropforge -d dropforge_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      redis:
+        image: redis:7.4-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://dropforge:dropforge@localhost:5432/dropforge_test
+      REDIS_URL: redis://localhost:6379
+      JWT_ACCESS_SECRET: github-actions-test-secret-at-least-32-characters
+      ACCESS_TOKEN_TTL_SECONDS: 900
+      REFRESH_TOKEN_TTL_DAYS: 30
+      RESERVATION_TTL_SECONDS: 300
+      DB_POOL_MAX: 25
+      LOG_LEVEL: silent
+      CORS_ORIGIN: http://localhost:5173
+      RESERVATION_RATE_LIMIT_MAX: 10000
+      RESERVATION_RATE_LIMIT_WINDOW_SECONDS: 60
+      RATE_LIMIT_FAIL_OPEN: "true"
+      OUTBOX_POLL_INTERVAL_MS: 1000
+      WORKER_CONCURRENCY: 10
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run db:migrate:test
+      - run: npm run test:integration
+      - run: npm run build
